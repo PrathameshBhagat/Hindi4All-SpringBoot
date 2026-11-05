@@ -6,6 +6,8 @@ import java.util.UUID;
 import com.hindi4all.h4j.entity.ExecutionStatus;
 import com.hindi4all.h4j.entity.Submission;
 import com.hindi4all.h4j.repository.SubmissionRepository;
+import jakarta.transaction.Transactional;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,7 @@ import com.hindi4all.h4j.dto.CodeSubmitDto;
 import lombok.AllArgsConstructor;
 import org.springframework.beans.factory.annotation.Qualifier;
 
+@Slf4j
 @Service
 public class CodeService {
     
@@ -74,29 +77,7 @@ System.out.println(s);
         .retrieve()
         .body(String.class);
 
-        CodeDto javaCode = new CodeDto(ID.toString(), transpiledJavaCode);
-
-        redisTemplate.opsForList().leftPush("jobs", javaCode);
-        
-        System.out.println("=>" + redisTemplate.opsForList().leftPop("jobs") );
-        redisTemplate.opsForList().leftPush("jobs", javaCode);
-        redisTemplate.opsForValue().set("job-status:" + ID.toString(), "PROCESSING");
-
-        // Save to database
-        submissionRepository.save(
-                new Submission(
-                    null,
-                    new UUID(8,8),
-                    ExecutionStatus.EXECUTING,
-                    transpiledJavaCode,
-                    "null",
-                    null,
-                    null,
-                    Instant.now(),
-                    0L,
-                    Instant.now(),
-                    Instant.now()
-        ));
+        saveTranspiledCodeToRedisAndDB(ID, new UUID(8,8), transpiledJavaCode);
 
         System.out.println(transpiledJavaCode);
 
@@ -104,5 +85,31 @@ System.out.println(s);
          
 	}
 
-    
+    @Transactional
+    private void saveTranspiledCodeToRedisAndDB(UUID submissionID, UUID userID, String transpiledJavaCode){
+
+        CodeDto javaCode = new CodeDto(submissionID.toString(), transpiledJavaCode);
+
+        log.debug("Attempting to save code to redis & DB with ID : {}", submissionID);
+
+        redisTemplate.opsForList().leftPush("jobs", javaCode);
+        redisTemplate.opsForValue().set("job-status:" + submissionID.toString(), "PROCESSING");
+
+        // Save to database
+        submissionRepository.save(
+                new Submission(
+                        null,
+                        userID,
+                        ExecutionStatus.EXECUTING,
+                        transpiledJavaCode,
+                        "null",
+                        null,
+                        null,
+                        Instant.now(),
+                        0L,
+                        Instant.now(),
+                        Instant.now()
+                ));
+    }
+
 }
